@@ -228,3 +228,11 @@ test("Fehlerkommentar enthält keine Server-Dateien und keine Tokens", async () 
   const posted = calls.map((x) => x.stdin).join("\n");
   assert.ok(!posted.includes("GEHEIM"));
 });
+
+test("modelFor: Modell je Phase, sonst Standard", async () => {
+  const { modelFor } = await import("./main.ts");
+  const cfg = { model: "opus", phaseModels: { build: "sonnet" } };
+  assert.equal(modelFor(cfg as any, "build"), "sonnet");
+  assert.equal(modelFor(cfg as any, "check"), "opus");
+  assert.equal(modelFor({ model: "opus" } as any, "accept"), "opus");
+});

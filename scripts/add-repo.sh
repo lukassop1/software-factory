@@ -17,6 +17,7 @@ label "factory:checking"       "BFD4F2" "Factory: prüft Spec bzw. Bug-Beschreib
 label "factory:question"       "FBCA04" "Factory: Rückfrage, braucht eine Antwort von dir"
 label "factory:rejected"       "B60205" "Factory: so nicht baubar, Spec überarbeiten"
 label "factory:approved"       "8250DF" "Factory: freigegeben, wartet auf freien Platz"
+label "freigabe:bau"           "0E8A16" "Mensch gibt den Bau frei (nur mit requireGo in der Config)"
 label "factory:working"        "F9A03F" "Factory: in Arbeit (Architektur, Umsetzung, Tests)"
 label "factory:accepting"      "1D76DB" "Factory: unabhängige Abnahme läuft"
 label "factory:review"         "E99695" "Factory: PR bereit, du bist dran"

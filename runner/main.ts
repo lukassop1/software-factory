@@ -14,7 +14,9 @@ export type Config = {
   label: string;
   /** Wie viele Agent-Läufe gleichzeitig, über alle Phasen und Repos (Prüfung, Bau, Abnahme, Verbesserung) */
   maxParallel: number;
+  requireGo?: boolean; // Bau startet nach bestandener Prüfung erst mit dem Label "freigabe:bau"
   model: string;
+  phaseModels?: Partial<Record<Phase, string>>; // Modell je Phase, z. B. { "build": "sonnet" }; sonst gilt model
   workflow: string;
   pollSeconds: number;
   jobTimeoutMinutes: number;
@@ -42,6 +44,7 @@ type Mode = "new" | "answer" | "change-request" | "retry" | "rework";
 
 const CONFIG_PATH = process.env.FACTORY_CONFIG ?? "/etc/software-factory/config.json";
 const MARK = "<!-- software-factory:";
+export const GO_LABEL = "freigabe:bau"; // bewusst ohne Präfix "factory:", sonst hielte stageOf() es für einen Status
 // Status eines Issues (Label factory:<status>) und die Spalte dazu auf dem Board
 const STATUS: Record<string, { name: string; color: string; description: string }> = {
   new: { name: "Neu", color: "GRAY", description: "Angelegt, die Factory hat es noch nicht geprüft" },
@@ -69,6 +72,9 @@ export const setFactoryLogin = (login: string) => { FACTORY_LOGIN = login; };
 function log(event: string, data: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ t: new Date().toISOString(), event, ...data }));
 }
+
+export const modelFor = (cfg: Pick<Config, "model" | "phaseModels">, phase: string) =>
+  (cfg.phaseModels as Record<string, string> | undefined)?.[phase] ?? cfg.model;
 
 export function loadConfig(path = CONFIG_PATH): Config {
   const c = JSON.parse(readFileSync(path, "utf8"));
@@ -377,7 +383,7 @@ async function launch(cfg: Config, repo: string, issue: Issue, phase: Phase, mod
     "--label", "software-factory=1", "--label", `sf.repo=${repo}`, "--label", `sf.issue=${issue.number}`, "--label", `sf.phase=${phase}`, "--label", `sf.mode=${mode}`,
     ...agentLimits(cfg),
     "-e", `REPO=${repo}`, "-e", `ISSUE=${issue.number}`, "-e", `BRANCH=factory/${issue.number}`,
-    "-e", `MODEL=${cfg.model}`, "-e", `WORKFLOW=${cfg.workflow}`, "-e", `PHASE=${phase}`,
+    "-e", `MODEL=${modelFor(cfg, phase)}`, "-e", `WORKFLOW=${cfg.workflow}`, "-e", `PHASE=${phase}`,
     "-e", "GH_TOKEN", "-e", authVar, // Werte kommen aus der Umgebung, nicht aus der Kommandozeile
     "-v", `${dir}:/work`, ...scenarioMount,
     await imageFor(cfg, repo),
@@ -447,7 +453,7 @@ async function finish(cfg: Config, c: Container, reason?: string) {
   appendFileSync(join(cfg.dataDir, "metrics.jsonl"), JSON.stringify({
     t: new Date().toISOString(), repo: c.repo, issue: c.issue, phase: c.phase, mode: c.mode,
     status: metricStatus, exitCode: c.exitCode, seconds: Number.isFinite(seconds) ? seconds : null,
-    turns: result.num_turns ?? null, costUsd: result.total_cost_usd ?? null, model: cfg.model,
+    turns: result.num_turns ?? null, costUsd: result.total_cost_usd ?? null, model: modelFor(cfg, c.phase),
   }) + "\n");
 
   if (ended) {
@@ -709,7 +715,10 @@ async function tickRepo(cfg: Config, repo: string, containers: Container[], slot
     const answered = humanCommentsSinceFactory(cfg, issue).length > 0;
     if (current === "new") phase = "check";
     else if (current === "checking") { phase = "check"; mode = "retry"; lost = true; }          // Prüf-Job verloren
-    else if (current === "approved") phase = "build";
+    else if (current === "approved") {
+      // Prüfstelle: Mit requireGo baut die Factory erst, wenn ein Mensch das Label "freigabe:bau" gesetzt hat.
+      if (!cfg.requireGo || issue.labels.some((l) => l.name === GO_LABEL)) phase = "build";
+    }
     else if (current === "working") {
       phase = "build";
       mode = marker?.status === "rework" ? "rework" : "retry";                                  // Rückgabe aus der Abnahme oder Job verloren
